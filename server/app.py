@@ -58,6 +58,10 @@ class GenerateRequest(BaseModel):
     temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     top_p: float = Field(default=0.9, gt=0.0, le=1.0)
     gamma: int = Field(default=4, ge=1, le=16)
+    use_chat_template: bool = Field(
+        default=True,
+        description="Wrap prompt in the model's instruct chat template for direct Q&A.",
+    )
 
 
 def _format_sse(event: str, data: dict[str, Any]) -> str:
@@ -68,17 +72,49 @@ def _next_or_stop(iterator: Any) -> Any:
     return next(iterator, _STOP_SENTINEL)
 
 
+def _format_prompt(
+    tokenizer: PreTrainedTokenizerBase,
+    prompt: str,
+    use_chat_template: bool,
+) -> str:
+    """Optionally apply the tokenizer's chat template (non-thinking mode for Qwen3)."""
+    if not use_chat_template or not getattr(tokenizer, "chat_template", None):
+        return prompt
+    messages = [{"role": "user", "content": prompt}]
+    try:
+        return str(
+            tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True,
+                enable_thinking=False,
+            )
+        )
+    except TypeError:
+        return str(
+            tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        )
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Load configured models once on startup and release references on shutdown."""
-    target_name = os.getenv("TARGET_MODEL", "Qwen/Qwen3-0.6B")
+    target_name = os.getenv("TARGET_MODEL", "Qwen/Qwen3-4B")
     draft_name = os.getenv("DRAFT_MODEL", "Qwen/Qwen3-0.6B")
-    enable_int8 = _env_flag("ENABLE_INT8", default=True)
     enable_draft = _env_flag("ENABLE_DRAFT", default=True)
 
     print(f"[server] Loading target model: {target_name} ...")
     target_model, tokenizer = load_model_and_tokenizer(target_name)
     device_str = str(target_model.device)
+
+    # On CPU with large models (e.g. 4B in float32 = ~16 GB), skip the extra INT8
+    # deepcopy by default to avoid system RAM OOM unless ENABLE_INT8=1 is set.
+    default_int8 = (target_model.device.type == "cuda") or ("0.6B" in target_name)
+    enable_int8 = _env_flag("ENABLE_INT8", default=default_int8)
 
     draft_model: PreTrainedModel | None = None
     resolved_draft_name: str | None = None
@@ -162,6 +198,7 @@ async def generate_stream(req: GenerateRequest, request: Request) -> StreamingRe
         state.int8_model if req.mode == "kv_cache_int8" else state.target_model
     )
     active_draft = state.draft_model if req.mode == "speculative" else None
+    formatted_prompt = _format_prompt(state.tokenizer, req.prompt, req.use_chat_template)
 
     async def event_generator() -> AsyncIterator[str]:
         async with state.inference_lock:
@@ -170,7 +207,7 @@ async def generate_stream(req: GenerateRequest, request: Request) -> StreamingRe
                 target_model=active_target,  # type: ignore[arg-type]
                 draft_model=active_draft,
                 tokenizer=state.tokenizer,  # type: ignore[arg-type]
-                prompt=req.prompt,
+                prompt=formatted_prompt,
                 max_new_tokens=req.max_new_tokens,
                 temperature=req.temperature,
                 top_p=req.top_p,

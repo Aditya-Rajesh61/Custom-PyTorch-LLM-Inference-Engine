@@ -389,6 +389,10 @@
       <div class="actions">
         <button class="btn btn-primary" id="generateBtn">Generate</button>
         <button class="btn btn-danger" id="stopBtn" disabled>Stop</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted);cursor:pointer;margin-left:6px;">
+          <input id="chatTemplateToggle" type="checkbox" checked style="accent-color:var(--accent);width:15px;height:15px;" />
+          Chat Template (Q&amp;A)
+        </label>
         <span class="status-badge" id="statusBadge">Idle</span>
       </div>
     </section>
@@ -477,6 +481,7 @@
       tempInput: document.getElementById("tempInput"),
       topPInput: document.getElementById("topPInput"),
       gammaInput: document.getElementById("gammaInput"),
+      chatTemplateToggle: document.getElementById("chatTemplateToggle"),
       generateBtn: document.getElementById("generateBtn"),
       stopBtn: document.getElementById("stopBtn"),
       statusBadge: document.getElementById("statusBadge"),
@@ -577,6 +582,7 @@
         temperature: parseFloat(el.tempInput.value) || 0.0,
         top_p: parseFloat(el.topPInput.value) || 0.9,
         gamma: parseInt(el.gammaInput.value, 10) || 4,
+        use_chat_template: el.chatTemplateToggle.checked,
       };
 
       abortController = new AbortController();
