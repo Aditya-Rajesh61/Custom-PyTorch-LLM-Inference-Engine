@@ -171,9 +171,13 @@ def stream_generate(
     sync_device(device)
     start_time = time.perf_counter()
 
-    with torch.inference_mode():
-        if mode == "naive":
-            for _ in range(max_new_tokens):
+    # Note: Do NOT hold torch.inference_mode() across `yield` statements, because
+    # async servers (asyncio.to_thread) may resume a generator on different worker
+    # threads where thread-local inference_mode state is not active. Enter
+    # torch.no_grad() around each forward step instead.
+    if mode == "naive":
+        for _ in range(max_new_tokens):
+            with torch.no_grad():
                 outputs = target_model(input_ids=input_ids, use_cache=False)
                 logits = outputs.logits[:, -1, :].float()
                 next_token = sample_next_token(logits, temperature=temperature, top_p=top_p)
@@ -184,18 +188,20 @@ def stream_generate(
 
                 input_ids = torch.cat([input_ids, next_token], dim=-1)
                 tok_id = int(next_token.item())
-                chunk = decoder.push([tok_id])
-                yield _token_event(chunk, decoder.count, start_time)
 
-                if eos_token_id is not None and tok_id == eos_token_id:
-                    break
+            chunk = decoder.push([tok_id])
+            yield _token_event(chunk, decoder.count, start_time)
 
-        elif mode in ("kv_cache", "kv_cache_int8"):
-            cache_manager = KVCacheManager()
-            cache_manager.reset()
+            if eos_token_id is not None and tok_id == eos_token_id:
+                break
 
-            if max_new_tokens > 0:
-                # Phase 1 — Prefill
+    elif mode in ("kv_cache", "kv_cache_int8"):
+        cache_manager = KVCacheManager()
+        cache_manager.reset()
+
+        if max_new_tokens > 0:
+            # Phase 1 — Prefill
+            with torch.no_grad():
                 outputs = target_model(
                     input_ids=input_ids,
                     past_key_values=cache_manager.cache,
@@ -206,14 +212,15 @@ def stream_generate(
 
                 sync_device(device)
                 first_token_time = time.perf_counter()
-
                 tok_id = int(next_token.item())
-                chunk = decoder.push([tok_id])
-                yield _token_event(chunk, decoder.count, start_time)
 
-                # Phase 2 — Decode
-                if eos_token_id is None or tok_id != eos_token_id:
-                    for _ in range(max_new_tokens - 1):
+            chunk = decoder.push([tok_id])
+            yield _token_event(chunk, decoder.count, start_time)
+
+            # Phase 2 — Decode
+            if eos_token_id is None or tok_id != eos_token_id:
+                for _ in range(max_new_tokens - 1):
+                    with torch.no_grad():
                         outputs = target_model(
                             input_ids=next_token,
                             past_key_values=cache_manager.cache,
@@ -223,31 +230,32 @@ def stream_generate(
                         next_token = sample_next_token(
                             logits, temperature=temperature, top_p=top_p
                         )
-
                         tok_id = int(next_token.item())
-                        chunk = decoder.push([tok_id])
-                        yield _token_event(chunk, decoder.count, start_time)
 
-                        if eos_token_id is not None and tok_id == eos_token_id:
-                            break
+                    chunk = decoder.push([tok_id])
+                    yield _token_event(chunk, decoder.count, start_time)
 
-            kv_cache_mb = cache_manager.memory_mb()
+                    if eos_token_id is not None and tok_id == eos_token_id:
+                        break
 
-        elif mode == "speculative":
-            assert draft_model is not None
-            model_label = f"{_model_name(target_model)} (draft: {_model_name(draft_model)})"
+        kv_cache_mb = cache_manager.memory_mb()
 
-            target_cache = KVCacheManager()
-            draft_cache = KVCacheManager()
-            target_cache.reset()
-            draft_cache.reset()
+    elif mode == "speculative":
+        assert draft_model is not None
+        model_label = f"{_model_name(target_model)} (draft: {_model_name(draft_model)})"
 
-            passes = 0
-            total_drafted = 0
-            total_accepted = 0
+        target_cache = KVCacheManager()
+        draft_cache = KVCacheManager()
+        target_cache.reset()
+        draft_cache.reset()
 
-            if max_new_tokens > 0:
-                # Step 1 — Prefill both models
+        passes = 0
+        total_drafted = 0
+        total_accepted = 0
+
+        if max_new_tokens > 0:
+            # Step 1 — Prefill both models
+            with torch.no_grad():
                 draft_model(
                     input_ids=input_ids,
                     past_key_values=draft_cache.cache,
@@ -267,19 +275,20 @@ def stream_generate(
                 )
                 sync_device(device)
                 first_token_time = time.perf_counter()
-
                 first_tok_id = int(last_accepted_token.item())
-                chunk = decoder.push([first_tok_id])
-                yield _token_event(chunk, decoder.count, start_time)
 
-                hit_eos = eos_token_id is not None and first_tok_id == eos_token_id
+            chunk = decoder.push([first_tok_id])
+            yield _token_event(chunk, decoder.count, start_time)
 
-                # Step 2 — Speculative Draft + Verify + Rollback Loop
-                while not hit_eos and decoder.count < max_new_tokens:
-                    remaining = max_new_tokens - decoder.count
-                    committed_len = prompt_tokens + decoder.count
+            hit_eos = eos_token_id is not None and first_tok_id == eos_token_id
 
-                    if remaining == 1:
+            # Step 2 — Speculative Draft + Verify + Rollback Loop
+            while not hit_eos and decoder.count < max_new_tokens:
+                remaining = max_new_tokens - decoder.count
+                committed_len = prompt_tokens + decoder.count
+
+                if remaining == 1:
+                    with torch.no_grad():
                         target_out = target_model(
                             input_ids=last_accepted_token,
                             past_key_values=target_cache.cache,
@@ -292,11 +301,13 @@ def stream_generate(
                             top_p=top_p,
                         )
                         tok_id = int(final_token.item())
-                        chunk = decoder.push([tok_id])
-                        yield _token_event(chunk, decoder.count, start_time)
-                        break
 
-                    k_steps = min(gamma, remaining - 1)
+                    chunk = decoder.push([tok_id])
+                    yield _token_event(chunk, decoder.count, start_time)
+                    break
+
+                k_steps = min(gamma, remaining - 1)
+                with torch.no_grad():
                     draft_tokens: list[torch.Tensor] = []
                     draft_probs: list[torch.Tensor] = []
                     cur_draft_input = last_accepted_token
@@ -387,12 +398,9 @@ def stream_generate(
                         if decoder.count + len(step_ids) >= max_new_tokens:
                             break
 
-                    chunk = decoder.push(step_ids)
-                    yield _token_event(chunk, decoder.count, start_time)
-
                     last_accepted_token = final_token
 
-                    if not hit_eos and decoder.count < max_new_tokens:
+                    if not hit_eos and decoder.count + len(step_ids) < max_new_tokens:
                         valid_seq_len = committed_len + n_accepted
                         target_cache.truncate(valid_seq_len)
                         if n_accepted == k_steps:
@@ -404,10 +412,13 @@ def stream_generate(
                         else:
                             draft_cache.truncate(valid_seq_len)
 
-            kv_cache_mb = target_cache.memory_mb() + draft_cache.memory_mb()
-            acceptance_rate = (total_accepted / total_drafted) if total_drafted > 0 else 0.0
-            mean_accepted_tokens = (decoder.count / passes) if passes > 0 else 0.0
-            target_forward_passes = passes
+                chunk = decoder.push(step_ids)
+                yield _token_event(chunk, decoder.count, start_time)
+
+        kv_cache_mb = target_cache.memory_mb() + draft_cache.memory_mb()
+        acceptance_rate = (total_accepted / total_drafted) if total_drafted > 0 else 0.0
+        mean_accepted_tokens = (decoder.count / passes) if passes > 0 else 0.0
+        target_forward_passes = passes
 
     # Flush any trailing multi-byte UTF-8 fragment if generation ended mid-sequence.
     tail = decoder.flush()
