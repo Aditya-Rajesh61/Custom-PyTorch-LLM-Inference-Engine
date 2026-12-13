@@ -21,6 +21,7 @@ class GenerationMetrics:
     total_ms: float
     tokens_per_sec: float
     peak_vram_mb: float
+    kv_cache_mb: float = 0.0
 
 
 def is_cuda_device(device: torch.device | str) -> bool:
@@ -63,6 +64,7 @@ def format_metrics_table(metrics: GenerationMetrics) -> str:
         ("Total Latency (ms)", f"{metrics.total_ms:.2f}"),
         ("Throughput (tok/s)", f"{metrics.tokens_per_sec:.2f}"),
         ("Peak VRAM (MB)", f"{metrics.peak_vram_mb:.2f}"),
+        ("KV-Cache (MB)", f"{metrics.kv_cache_mb:.2f}"),
     ]
 
     key_width = max(len("Metric"), *(len(k) for k, _ in rows))
