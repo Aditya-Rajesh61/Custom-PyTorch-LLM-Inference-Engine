@@ -22,6 +22,9 @@ class GenerationMetrics:
     tokens_per_sec: float
     peak_vram_mb: float
     kv_cache_mb: float = 0.0
+    acceptance_rate: float | None = None
+    mean_accepted_tokens: float | None = None
+    target_forward_passes: int | None = None
 
 
 def is_cuda_device(device: torch.device | str) -> bool:
@@ -66,6 +69,13 @@ def format_metrics_table(metrics: GenerationMetrics) -> str:
         ("Peak VRAM (MB)", f"{metrics.peak_vram_mb:.2f}"),
         ("KV-Cache (MB)", f"{metrics.kv_cache_mb:.2f}"),
     ]
+
+    if metrics.acceptance_rate is not None:
+        rows.append(("Acceptance Rate", f"{metrics.acceptance_rate * 100.0:.2f}%"))
+    if metrics.mean_accepted_tokens is not None:
+        rows.append(("Mean Accepted (tok/pass)", f"{metrics.mean_accepted_tokens:.2f}"))
+    if metrics.target_forward_passes is not None:
+        rows.append(("Target Forward Passes", str(metrics.target_forward_passes)))
 
     key_width = max(len("Metric"), *(len(k) for k, _ in rows))
     val_width = max(len("Value"), *(len(v) for _, v in rows))
