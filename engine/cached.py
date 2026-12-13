@@ -25,6 +25,7 @@ def generate_kv_cached(
     max_new_tokens: int = 64,
     temperature: float = 0.0,
     top_p: float = 0.9,
+    mode: str = "kv_cache",
 ) -> Tuple[str, GenerationMetrics]:
     """Generate text using an explicit Prefill + Decode split and KVCacheManager.
 
@@ -138,7 +139,7 @@ def generate_kv_cached(
         or getattr(model, "name_or_path", "unknown")
     )
     metrics = GenerationMetrics(
-        mode="kv_cache",
+        mode=mode,
         model_name=str(model_name),
         device=str(device),
         prompt_tokens=prompt_tokens,
