@@ -7,6 +7,7 @@ from engine.naive import generate_naive, load_model_and_tokenizer
 from engine.quantize import Int8Linear, get_model_size_mb, quantize_model_int8
 from engine.sampler import sample_next_token
 from engine.speculative import generate_speculative
+from engine.streaming import stream_generate
 
 __all__ = [
     "GenerationMetrics",
@@ -21,4 +22,5 @@ __all__ = [
     "generate_naive",
     "generate_kv_cached",
     "generate_speculative",
+    "stream_generate",
 ]

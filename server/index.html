@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom PyTorch LLM Inference Engine — Live Playground</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-alt: #1e293b;
+      --border: #263248;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --purple: #a855f7;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #172554 0%, var(--bg) 42%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 20px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title-group h1 {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .title-group p {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+    }
+
+    .dot.ok { background: var(--green); box-shadow: 0 0 8px rgba(34, 197, 94, 0.7); }
+    .dot.err { background: var(--red); }
+
+    .card {
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+
+    .presets {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btn {
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 0.78rem;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .preset-btn:hover {
+      border-color: var(--accent);
+      background: #24344d;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 86px;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 12px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      resize: vertical;
+      outline: none;
+    }
+
+    textarea:focus { border-color: var(--accent); }
+
+    .controls-grid {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    @media (max-width: 780px) {
+      .controls-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .field label {
+      display: block;
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .field select,
+    .field input {
+      width: 100%;
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 0.88rem;
+      outline: none;
+    }
+
+    .field select:focus,
+    .field input:focus { border-color: var(--accent); }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 9px 18px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+    .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.3); }
+    .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 5px 10px; font-size: 0.78rem; }
+    .btn-ghost:hover { color: var(--text); border-color: var(--muted); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .status-badge {
+      margin-left: auto;
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--panel-alt);
+      color: var(--muted);
+    }
+
+    .status-badge.streaming { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+    .status-badge.done { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .status-badge.error { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 900px) {
+      .telemetry-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    @media (max-width: 540px) {
+      .telemetry-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .stat-card {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+    }
+
+    .stat-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-sub {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-top: 2px;
+      min-height: 1em;
+    }
+
+    .output-box {
+      min-height: 150px;
+      max-height: 360px;
+      overflow-y: auto;
+      background: #0a0f1c;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #f1f5f9;
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1.05em;
+      background: var(--accent);
+      vertical-align: text-bottom;
+      margin-left: 2px;
+      animation: blink 0.9s steps(1) infinite;
+    }
+
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    th, td {
+      padding: 9px 10px;
+      text-align: right;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th:first-child, td:first-child,
+    th:nth-child(2), td:nth-child(2),
+    th:nth-child(3), td:nth-child(3) {
+      text-align: left;
+    }
+
+    th {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .mode-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      background: var(--panel-alt);
+    }
+
+    .mode-naive { color: #cbd5e1; }
+    .mode-kv_cache { color: #93c5fd; background: rgba(59, 130, 246, 0.16); }
+    .mode-kv_cache_int8 { color: #d8b4fe; background: rgba(168, 85, 247, 0.16); }
+    .mode-speculative { color: #86efac; background: rgba(34, 197, 94, 0.16); }
+
+    .empty-row {
+      text-align: center !important;
+      color: var(--muted);
+      padding: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-group">
+        <h1>Custom PyTorch LLM Inference Engine</h1>
+        <p>Zero <code>model.generate()</code> &mdash; Live SSE Streaming &amp; Mode Comparison</p>
+      </div>
+      <div class="health-pill" id="healthPill">
+        <span class="dot" id="healthDot"></span>
+        <span id="healthText">Connecting to /health...</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="section-header">
+        <span class="section-title">Prompt &amp; Engine Controls</span>
+        <div class="presets">
+          <button class="preset-btn" data-preset="code">Preset: Code</button>
+          <button class="preset-btn" data-preset="technical">Preset: Technical</button>
+          <button class="preset-btn" data-preset="creative">Preset: Creative</button>
+        </div>
+      </div>
+
+      <textarea id="promptInput" placeholder="Enter a prompt...">Explain how a KV-cache speeds up transformer inference in three sentences.</textarea>
+
+      <div class="controls-grid">
+        <div class="field">
+          <label for="modeSelect">Engine Mode</label>
+          <select id="modeSelect">
+            <option value="naive">naive (Day 1 — No KV-Cache)</option>
+            <option value="kv_cache" selected>kv_cache (Day 2 — Prefill + Decode)</option>
+            <option value="kv_cache_int8">kv_cache_int8 (Day 3 — W8A16 INT8)</option>
+            <option value="speculative">speculative (Day 4 — Draft + Verify)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="maxTokensInput">Max New Tokens</label>
+          <input id="maxTokensInput" type="number" min="1" max="1024" value="128" />
+        </div>
+        <div class="field">
+          <label for="tempInput">Temperature</label>
+          <input id="tempInput" type="number" min="0" max="2" step="0.1" value="0.0" />
+        </div>
+        <div class="field">
+          <label for="topPInput">Top-p</label>
+          <input id="topPInput" type="number" min="0.05" max="1" step="0.05" value="0.9" />
+        </div>
+        <div class="field">
+          <label for="gammaInput">Gamma (Speculative)</label>
+          <input id="gammaInput" type="number" min="1" max="16" value="4" />
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" id="generateBtn">Generate</button>
+        <button class="btn btn-danger" id="stopBtn" disabled>Stop</button>
+        <span class="status-badge" id="statusBadge">Idle</span>
+      </div>
+    </section>
+
+    <section class="telemetry-grid">
+      <div class="stat-card">
+        <div class="stat-label">Tokens / sec</div>
+        <div class="stat-value" id="statTps">&mdash;</div>
+        <div class="stat-sub" id="statElapsed"></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">TTFT (ms)</div>
+        <div class="stat-value" id="statTtft">&mdash;</div>
+        <div class="stat-sub">First token latency</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">TPOT (ms/tok)</div>
+        <div class="stat-value" id="statTpot">&mdash;</div>
+        <div class="stat-sub">Decode latency</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Tokens Generated</div>
+        <div class="stat-value" id="statTokens">0</div>
+        <div class="stat-sub" id="statKvCache"></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Peak VRAM (MB)</div>
+        <div class="stat-value" id="statVram">&mdash;</div>
+        <div class="stat-sub">CUDA peak alloc</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Acceptance Rate</div>
+        <div class="stat-value" id="statAccept">&mdash;</div>
+        <div class="stat-sub" id="statTau">Speculative only</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <span class="section-title">Live Streamed Output</span>
+      </div>
+      <div class="output-box" id="outputBox"><span style="color: var(--muted);">Output will stream here token-by-token...</span></div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <span class="section-title">Run Comparison History</span>
+        <button class="btn btn-ghost" id="clearHistoryBtn">Clear History</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Mode</th>
+              <th>Prompt</th>
+              <th>Tokens</th>
+              <th>TTFT (ms)</th>
+              <th>TPOT (ms)</th>
+              <th>Tok/s</th>
+              <th>Peak VRAM (MB)</th>
+              <th>Accept %</th>
+            </tr>
+          </thead>
+          <tbody id="historyBody">
+            <tr><td colspan="9" class="empty-row">Run two or more modes on the same prompt to compare speed &amp; VRAM side-by-side.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PRESETS = {
+      code: "Write a Python function to perform binary search on a sorted list and return the target index or -1.",
+      technical: "Explain how a KV-cache speeds up transformer inference in three sentences.",
+      creative: "Write a short opening paragraph for a sci-fi story about a lighthouse keeper on an ocean moon.",
+    };
+
+    const el = {
+      healthDot: document.getElementById("healthDot"),
+      healthText: document.getElementById("healthText"),
+      promptInput: document.getElementById("promptInput"),
+      modeSelect: document.getElementById("modeSelect"),
+      maxTokensInput: document.getElementById("maxTokensInput"),
+      tempInput: document.getElementById("tempInput"),
+      topPInput: document.getElementById("topPInput"),
+      gammaInput: document.getElementById("gammaInput"),
+      generateBtn: document.getElementById("generateBtn"),
+      stopBtn: document.getElementById("stopBtn"),
+      statusBadge: document.getElementById("statusBadge"),
+      outputBox: document.getElementById("outputBox"),
+      statTps: document.getElementById("statTps"),
+      statElapsed: document.getElementById("statElapsed"),
+      statTtft: document.getElementById("statTtft"),
+      statTpot: document.getElementById("statTpot"),
+      statTokens: document.getElementById("statTokens"),
+      statKvCache: document.getElementById("statKvCache"),
+      statVram: document.getElementById("statVram"),
+      statAccept: document.getElementById("statAccept"),
+      statTau: document.getElementById("statTau"),
+      historyBody: document.getElementById("historyBody"),
+      clearHistoryBtn: document.getElementById("clearHistoryBtn"),
+    };
+
+    let abortController = null;
+    let runHistory = [];
+
+    function setStatus(label, cls = "") {
+      el.statusBadge.textContent = label;
+      el.statusBadge.className = "status-badge" + (cls ? " " + cls : "");
+    }
+
+    function resetTelemetry() {
+      el.statTps.textContent = "—";
+      el.statElapsed.textContent = "";
+      el.statTtft.textContent = "—";
+      el.statTpot.textContent = "—";
+      el.statTokens.textContent = "0";
+      el.statKvCache.textContent = "";
+      el.statVram.textContent = "—";
+      el.statAccept.textContent = "—";
+      el.statTau.textContent = "Speculative only";
+    }
+
+    function renderOutput(text, streaming) {
+      el.outputBox.textContent = text;
+      if (streaming) {
+        const cursor = document.createElement("span");
+        cursor.className = "cursor";
+        el.outputBox.appendChild(cursor);
+      }
+      el.outputBox.scrollTop = el.outputBox.scrollHeight;
+    }
+
+    function renderHistory() {
+      if (runHistory.length === 0) {
+        el.historyBody.innerHTML = '<tr><td colspan="9" class="empty-row">Run two or more modes on the same prompt to compare speed &amp; VRAM side-by-side.</td></tr>';
+        return;
+      }
+      el.historyBody.innerHTML = runHistory.map((r, idx) => {
+        const shortPrompt = r.prompt.length > 42 ? r.prompt.slice(0, 42) + "..." : r.prompt;
+        const acc = r.acceptance_rate != null ? `${(r.acceptance_rate * 100).toFixed(1)}%` : "—";
+        return `
+          <tr>
+            <td>${idx + 1}</td>
+            <td><span class="mode-tag mode-${r.mode}">${r.mode}</span></td>
+            <td title="${r.prompt.replace(/"/g, "&quot;")}">${shortPrompt.replace(/</g, "&lt;")}</td>
+            <td>${r.generated_tokens}</td>
+            <td>${r.ttft_ms.toFixed(1)}</td>
+            <td>${r.tpot_ms.toFixed(1)}</td>
+            <td><strong>${r.tokens_per_sec.toFixed(2)}</strong></td>
+            <td>${r.peak_vram_mb.toFixed(1)}</td>
+            <td>${acc}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    async function loadHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        el.healthDot.className = "dot ok";
+        el.healthText.textContent = `${data.target_model} · ${data.device} · ${data.available_modes.length} modes`;
+
+        const allowed = new Set(data.available_modes || []);
+        for (const opt of el.modeSelect.options) {
+          opt.disabled = !allowed.has(opt.value);
+        }
+      } catch (err) {
+        el.healthDot.className = "dot err";
+        el.healthText.textContent = "Server offline";
+      }
+    }
+
+    async function startGeneration() {
+      const prompt = el.promptInput.value.trim();
+      if (!prompt) return;
+
+      const payload = {
+        prompt,
+        mode: el.modeSelect.value,
+        max_new_tokens: parseInt(el.maxTokensInput.value, 10) || 128,
+        temperature: parseFloat(el.tempInput.value) || 0.0,
+        top_p: parseFloat(el.topPInput.value) || 0.9,
+        gamma: parseInt(el.gammaInput.value, 10) || 4,
+      };
+
+      abortController = new AbortController();
+      el.generateBtn.disabled = true;
+      el.stopBtn.disabled = false;
+      resetTelemetry();
+      setStatus(`Streaming (${payload.mode})...`, "streaming");
+
+      let accumulated = "";
+      let firstTokenMs = null;
+      renderOutput("", true);
+
+      try {
+        const response = await fetch("/generate/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: abortController.signal,
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`HTTP ${response.status}: ${errText}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+
+          for (const frame of frames) {
+            if (!frame.trim()) continue;
+            let eventType = "message";
+            let dataLines = [];
+
+            for (const line of frame.split("\n")) {
+              if (line.startsWith("event:")) {
+                eventType = line.slice(6).trim();
+              } else if (line.startsWith("data:")) {
+                dataLines.push(line.slice(5).trim());
+              }
+            }
+
+            if (dataLines.length === 0) continue;
+            const parsed = JSON.parse(dataLines.join("\n"));
+
+            if (eventType === "token") {
+              accumulated += parsed.text || "";
+              renderOutput(accumulated, true);
+
+              if (firstTokenMs === null) {
+                firstTokenMs = parsed.elapsed_ms;
+                el.statTtft.textContent = firstTokenMs.toFixed(1);
+              }
+              el.statTokens.textContent = String(parsed.tokens_generated);
+              el.statTps.textContent = parsed.live_tps.toFixed(2);
+              el.statElapsed.textContent = `${(parsed.elapsed_ms / 1000).toFixed(2)}s elapsed`;
+
+              if (parsed.tokens_generated > 1 && firstTokenMs !== null) {
+                const liveTpot = (parsed.elapsed_ms - firstTokenMs) / (parsed.tokens_generated - 1);
+                el.statTpot.textContent = liveTpot.toFixed(1);
+              }
+            } else if (eventType === "done") {
+              const m = parsed.metrics;
+              renderOutput(accumulated, false);
+              el.statTps.textContent = m.tokens_per_sec.toFixed(2);
+              el.statElapsed.textContent = `${(m.total_ms / 1000).toFixed(2)}s total`;
+              el.statTtft.textContent = m.ttft_ms.toFixed(1);
+              el.statTpot.textContent = m.tpot_ms.toFixed(1);
+              el.statTokens.textContent = String(m.generated_tokens);
+              el.statKvCache.textContent = `KV-Cache: ${m.kv_cache_mb.toFixed(2)} MB`;
+              el.statVram.textContent = m.peak_vram_mb.toFixed(1);
+
+              if (m.acceptance_rate != null) {
+                el.statAccept.textContent = `${(m.acceptance_rate * 100).toFixed(1)}%`;
+                el.statTau.textContent = `τ = ${m.mean_accepted_tokens.toFixed(2)} tok/pass`;
+              }
+
+              runHistory.push({ ...m, prompt });
+              renderHistory();
+              setStatus("Done", "done");
+            } else if (eventType === "error") {
+              throw new Error(parsed.message || "Unknown server error");
+            }
+          }
+        }
+      } catch (err) {
+        renderOutput(accumulated, false);
+        if (err.name === "AbortError") {
+          setStatus("Stopped", "");
+        } else {
+          setStatus(`Error: ${err.message}`, "error");
+        }
+      } finally {
+        abortController = null;
+        el.generateBtn.disabled = false;
+        el.stopBtn.disabled = true;
+      }
+    }
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.preset;
+        if (PRESETS[key]) el.promptInput.value = PRESETS[key];
+      });
+    });
+
+    el.generateBtn.addEventListener("click", startGeneration);
+    el.stopBtn.addEventListener("click", () => {
+      if (abortController) abortController.abort();
+    });
+    el.clearHistoryBtn.addEventListener("click", () => {
+      runHistory = [];
+      renderHistory();
+    });
+
+    loadHealth();
+  </script>
+</body>
+</html>

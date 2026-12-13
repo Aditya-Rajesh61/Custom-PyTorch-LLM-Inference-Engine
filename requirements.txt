@@ -4,3 +4,6 @@ accelerate
 safetensors
 numpy
 matplotlib
+fastapi
+uvicorn[standard]
+pydantic
